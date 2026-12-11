@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estado de ánimo</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--pink:#f4c8d8;--pink2:#fbe8ef;--pink3:#e9a9c0;--ink:#725363;--muted:#a98b9a;--line:#f0d8e2;--white:#fffafd;--green:#a8c9b5}
+*{box-sizing:border-box}
+body{margin:0;padding:14px;background:transparent;color:var(--ink);font-family:ui-rounded,"Nunito",system-ui,-apple-system,sans-serif}
+.app{max-width:720px;margin:auto;background:var(--white);border:1px solid var(--line);border-radius:22px;padding:20px;box-shadow:0 8px 28px #dcaec01c}
+.heading{text-align:center;color:#b66f8d;font-size:18px;line-height:1.5;white-space:pre-line;margin:0 0 18px;font-weight:700}
+h2{font-size:17px;margin:0 0 12px;color:#95657c}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+select,button{font:inherit;border:1px solid var(--line);border-radius:12px;padding:9px 12px;color:var(--ink);background:white}
+button{cursor:pointer}button.primary{background:var(--pink3);color:white;border-color:var(--pink3);font-weight:700}
+.month{font-weight:700;color:#986a80}
+.panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.weekday{text-align:center;font-size:11px;color:var(--muted);padding:4px 0}
+.day{min-height:48px;border:1px solid #f5e5eb;border-radius:11px;background:#fffafd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--ink);padding:4px}
+.day small{font-size:10px;color:var(--muted)}.day .emoji{font-size:18px;line-height:1.1}
+.day.selected{outline:2px solid var(--pink3);background:#fff0f5}.day.empty{border:0;background:transparent}
+.editor{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.mood{display:flex;align-items:center;gap:7px;text-align:left;background:#fffafd;padding:9px;border:1px solid var(--line);border-radius:12px}
+.mood[aria-pressed=true]{background:var(--pink2);border:2px solid var(--pink3);padding:8px;font-weight:700}
+.mood span:first-child{font-size:21px}
+.summary-lead{font-size:20px;font-weight:800;color:#b66f8d;margin:3px 0 6px}
+.muted{color:var(--muted);font-size:13px;line-height:1.5}
+.stat{margin:12px 0}.stathead{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-bottom:5px}
+.track{height:9px;border-radius:99px;background:#f7eaf0;overflow:hidden}.fill{height:100%;border-radius:99px;background:var(--pink3)}
+.note{font-size:13px;color:#987b89;line-height:1.5}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+footer{text-align:center;color:#b89aaa;font-size:11px;margin-top:15px}
+@media(max-width:420px){.app{padding:14px}.day{min-height:42px}.day .emoji{font-size:16px}.heading{font-size:16px}}
+
+.auth-box{max-width:440px;margin:0 auto 14px;background:#fffafd;border:1px solid var(--line);border-radius:16px;padding:15px}
+.auth-box h2{text-align:center;margin-bottom:8px}.auth-box input{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;margin:5px 0;color:var(--ink);font:inherit;background:white}
+.auth-actions{display:flex;gap:8px;flex-wrap:wrap}.auth-actions button{flex:1}.auth-status{font-size:12px;color:var(--muted);line-height:1.4;margin:8px 0 0}
+.hidden{display:none!important}.syncbar{font-size:12px;color:var(--muted);text-align:center;margin:8px 0}
+</style>
+</head>
+<body>
+<div class="auth-box" id="authBox">
+  <h2>Sincroniza tus emociones ♡</h2>
+  <input id="authEmail" type="email" autocomplete="email" placeholder="Tu correo electrónico">
+  <input id="authPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
+  <div class="auth-actions"><button class="primary" id="signIn">Iniciar sesión</button><button id="signUp">Crear cuenta</button></div>
+  <p class="auth-status" id="authStatus">Usa la misma cuenta en tus widgets para sincronizar tus datos.</p>
+</div>
+<div class="app" id="moodApp" style="opacity:.45;pointer-events:none">
+  <div class="heading">. ˖  ꒰𑁬 ♡ ໒꒱  ˖ .
+Estado de ánimo
+· · ─ ·ʚɞ· ─ · ·</div>
+  <div class="top">
+    <div class="month" id="monthLabel"></div>
+    <div><button id="prev" aria-label="Mes anterior">‹</button> <button id="next" aria-label="Mes siguiente">›</button></div>
+  </div>
+  <section class="panel">
+    <h2>Tu calendario emocional</h2>
+    <div class="calendar" id="calendar"></div>
+    <p class="muted">Selecciona un día para registrar o cambiar cómo te sentiste. Puedes guardar una emoción principal por día.</p>
+  </section>
+  <section class="panel">
+    <h2 id="editorTitle">¿Cómo te sentiste?</h2>
+    <div class="editor" id="moods"></div>
+    <div class="actions"><button class="primary" id="save">Guardar emoción</button><button id="clear">Borrar registro del día</button></div>
+    <p class="muted" id="saveStatus" aria-live="polite"></p>
+  </section>
+  <section class="panel">
+    <h2>Tu resumen del mes</h2>
+    <div class="summary-lead" id="lead">Aún no hay registros 💗</div>
+    <p class="note" id="summaryText">Registra cómo te sientes cada día y aquí aparecerá un resumen de tu mes.</p>
+    <div id="stats"></div>
+  </section>
+  <div class="syncbar" id="syncStatus">Inicia sesión para activar la sincronización en la nube.</div><footer>Tus emociones se sincronizan con tu cuenta privada.</footer>
+</div>
+<script>
+const moods=[
+ {id:"feliz",name:"Felicidad",emoji:"😊"},{id:"tranquila",name:"Tranquilidad",emoji:"😌"},
+ {id:"amor",name:"Amor / cariño",emoji:"🥰"},{id:"entusiasmo",name:"Entusiasmo",emoji:"🤩"},
+ {id:"confianza",name:"Confianza",emoji:"😎"},{id:"neutral",name:"Neutralidad",emoji:"😐"},
+ {id:"triste",name:"Tristeza",emoji:"😔"},{id:"melancolia",name:"Melancolía",emoji:"🥺"},
+ {id:"enojo",name:"Enojo",emoji:"😡"},{id:"frustracion",name:"Frustración",emoji:"😤"},
+ {id:"ansiedad",name:"Ansiedad",emoji:"😰"},{id:"miedo",name:"Miedo",emoji:"😨"},
+ {id:"decepcion",name:"Decepción",emoji:"😞"},{id:"agotamiento",name:"Agotamiento",emoji:"😩"},
+ {id:"soledad",name:"Soledad",emoji:"🫥"},{id:"confusion",name:"Confusión",emoji:"😵‍💫"},
+ {id:"aburrimiento",name:"Aburrimiento",emoji:"🥱"},{id:"motivacion",name:"Motivación",emoji:"🥳"}
+];
+// CONFIGURACIÓN DE SUPABASE
+const SUPABASE_URL = "https://koavgwkrjxpcbvvzxetx.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "PEGA_AQUI_TU_SB_PUBLISHABLE_KEY";
+const supabaseReady = window.supabase && SUPABASE_PUBLISHABLE_KEY.startsWith("sb_publishable_");
+const sb = supabaseReady ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY) : null;
+let currentUser = null;
+const now=new Date();let viewYear=now.getFullYear(),viewMonth=now.getMonth(),selectedDay=now.getDate(),pending=null;
+const $=id=>document.getElementById(id);
+const key=(y,m,d)=>`mood-widget:${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+const read=(y,m,d)=>{try{return localStorage.getItem(key(y,m,d))}catch(e){return null}};
+const write=(y,m,d,v)=>{try{if(v)localStorage.setItem(key(y,m,d),v);else localStorage.removeItem(key(y,m,d));return true}catch(e){return false}};
+const find=id=>moods.find(x=>x.id===id);
+const dateKey=(y,m,d)=>`${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+function setSync(message){$("syncStatus").textContent=message;}
+function setAuth(message){$("authStatus").textContent=message;}
+function enableApp(enabled){$("moodApp").style.opacity=enabled?"1":".45";$("moodApp").style.pointerEvents=enabled?"auto":"none";}
+async function loadCloud(){
+ if(!sb||!currentUser)return;
+ setSync("Sincronizando tus registros…");
+ const {data,error}=await sb.from("mood_entries").select("entry_date,mood").eq("user_id",currentUser.id);
+ if(error){setSync("No se pudo cargar la nube: "+error.message);return;}
+ const remoteDates=new Set((data||[]).map(r=>r.entry_date));
+ // Conserva lo que ya estaba en este navegador y súbelo si aún no existe en la nube.
+ const localRows=[];
+ try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k||!k.startsWith("mood-widget:"))continue;const date=k.slice("mood-widget:".length);const mood=localStorage.getItem(k);if(mood&&!remoteDates.has(date))localRows.push({user_id:currentUser.id,entry_date:date,mood});}}catch(e){}
+ if(localRows.length){const {error:upErr}=await sb.from("mood_entries").upsert(localRows,{onConflict:"user_id,entry_date"});if(upErr){setSync("No se pudieron importar registros locales: "+upErr.message);return;}}
+ // La nube es la fuente compartida; sus registros se reflejan también localmente.
+ (data||[]).forEach(r=>{const [y,m,d]=r.entry_date.split("-").map(Number);try{localStorage.setItem(key(y,m-1,d),r.mood);}catch(e){}});
+ pending=read(viewYear,viewMonth,selectedDay);render();setSync("Sincronizado ♡ Tus registros están guardados en la nube.");
+}
+async function saveCloud(date,mood){
+ if(!sb||!currentUser)return;
+ const {error}=mood
+  ? await sb.from("mood_entries").upsert({user_id:currentUser.id,entry_date:date,mood},{onConflict:"user_id,entry_date"})
+  : await sb.from("mood_entries").delete().eq("user_id",currentUser.id).eq("entry_date",date);
+ if(error)setSync("Error al sincronizar: "+error.message);else setSync("Sincronizado ♡");
+}
+async function refreshAuth(){
+ if(!supabaseReady){setAuth("Falta configurar la clave Publishable de Supabase en este archivo.");return;}
+ const {data:{session}}=await sb.auth.getSession();
+ currentUser=session?.user||null;enableApp(!!currentUser);
+ if(currentUser){$("authBox").querySelector("h2").textContent="Cuenta conectada ♡";$("authEmail").classList.add("hidden");$("authPassword").classList.add("hidden");$("signIn").classList.add("hidden");$("signUp").classList.add("hidden");setAuth("Sesión iniciada: "+currentUser.email);await loadCloud();}
+}
+
+function render(){
+ const first=new Date(viewYear,viewMonth,1),days=new Date(viewYear,viewMonth+1,0).getDate();
+ $("monthLabel").textContent=first.toLocaleDateString("es-PE",{month:"long",year:"numeric"});
+ $("calendar").innerHTML=["L","M","X","J","V","S","D"].map(x=>`<div class="weekday">${x}</div>`).join("");
+ let offset=(first.getDay()+6)%7;
+ for(let i=0;i<offset;i++)$("calendar").insertAdjacentHTML("beforeend",'<div class="day empty"></div>');
+ for(let d=1;d<=days;d++){
+  let mood=find(read(viewYear,viewMonth,d));let el=document.createElement("button");
+  el.className="day"+(d===selectedDay?" selected":"");el.innerHTML=`<small>${d}</small><span class="emoji">${mood?mood.emoji:"·"}</span>`;
+  el.setAttribute("aria-label",`${d}: ${mood?mood.name:"sin registro"}`);el.onclick=()=>{selectedDay=d;pending=read(viewYear,viewMonth,d);render();renderEditor()};$("calendar").appendChild(el);
+ }
+ renderEditor();renderStats();
+}
+function renderEditor(){
+ $("editorTitle").textContent=`¿Cómo te sentiste el ${selectedDay}?`;
+ $("moods").innerHTML="";
+ moods.forEach(m=>{let b=document.createElement("button");b.className="mood";b.setAttribute("aria-pressed",pending===m.id?"true":"false");b.innerHTML=`<span>${m.emoji}</span><span>${m.name}</span>`;b.onclick=()=>{pending=m.id;renderEditor()};$("moods").appendChild(b)});
+}
+function renderStats(){
+ let counts={};let total=0;
+ for(let d=1;d<=new Date(viewYear,viewMonth+1,0).getDate();d++){let id=read(viewYear,viewMonth,d);if(id){counts[id]=(counts[id]||0)+1;total++}}
+ let sorted=Object.entries(counts).sort((a,b)=>b[1]-a[1]);$("stats").innerHTML="";
+ if(!total){$("lead").textContent="Aún no hay registros 💗";$("summaryText").textContent="Registra cómo te sientes cada día y aquí aparecerá un resumen de tu mes.";return}
+ let top=find(sorted[0][0]);$("lead").textContent=`Este mes predominó ${top.name.toLowerCase()} ${top.emoji}`;
+ let pct=Math.round(sorted[0][1]/total*100);
+ $("summaryText").textContent=`Registraste ${total} ${total===1?"día":"días"}. ${top.name} fue tu emoción más frecuente: apareció ${sorted[0][1]} ${sorted[0][1]===1?"día":"días"} (${pct}% de tus registros).`;
+ sorted.forEach(([id,n])=>{let m=find(id),wrap=document.createElement("div");wrap.className="stat";wrap.innerHTML=`<div class="stathead"><span>${m.emoji} ${m.name}</span><strong>${n} ${n===1?"día":"días"} · ${Math.round(n/total*100)}%</strong></div><div class="track"><div class="fill" style="width:${n/total*100}%"></div></div>`;$("stats").appendChild(wrap)});
+}
+$("save").onclick=async()=>{if(!pending){$("saveStatus").textContent="Elige una emoción primero 💗";return}let ok=write(viewYear,viewMonth,selectedDay,pending);$("saveStatus").textContent=ok?"¡Registro guardado! 💗":"No se pudo guardar en este navegador.";render();if(currentUser)await saveCloud(dateKey(viewYear,viewMonth,selectedDay),pending)};
+$("clear").onclick=async()=>{write(viewYear,viewMonth,selectedDay,null);pending=null;$("saveStatus").textContent="Registro eliminado.";render();if(currentUser)await saveCloud(dateKey(viewYear,viewMonth,selectedDay),null)};
+$("prev").onclick=()=>{viewMonth--;if(viewMonth<0){viewMonth=11;viewYear--}selectedDay=1;pending=null;$("saveStatus").textContent="";render()};
+$("next").onclick=()=>{viewMonth++;if(viewMonth>11){viewMonth=0;viewYear++}selectedDay=1;pending=null;$("saveStatus").textContent="";render()};
+pending=read(viewYear,viewMonth,selectedDay);render();enableApp(false);
+$("signIn").onclick=async()=>{if(!sb){setAuth("Primero pega tu clave Publishable de Supabase en el código.");return;}const email=$("authEmail").value.trim(),password=$("authPassword").value;if(!email||!password){setAuth("Escribe tu correo y contraseña.");return;}setAuth("Iniciando sesión…");const {error}=await sb.auth.signInWithPassword({email,password});if(error){setAuth(error.message);return;}await refreshAuth();};
+$("signUp").onclick=async()=>{if(!sb){setAuth("Primero pega tu clave Publishable de Supabase en el código.");return;}const email=$("authEmail").value.trim(),password=$("authPassword").value;if(!email||!password){setAuth("Escribe tu correo y una contraseña.");return;}if(password.length<6){setAuth("La contraseña debe tener al menos 6 caracteres.");return;}setAuth("Creando tu cuenta…");const {data,error}=await sb.auth.signUp({email,password});if(error){setAuth(error.message);return;}if(data.session){await refreshAuth();}else{setAuth("Cuenta creada. Revisa tu correo para confirmar la cuenta y luego inicia sesión.");}};
+if(sb){sb.auth.onAuthStateChange(()=>{setTimeout(refreshAuth,0)});refreshAuth();}else{setAuth("Falta configurar tu clave Publishable de Supabase en este archivo.");}
+</script>
+</body>
+</html>
